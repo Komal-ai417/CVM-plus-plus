@@ -69,7 +69,7 @@ int32_t Compiler::resolveVariable(const std::string& name, bool declare) {
             // Need to check if the last declaration was in the current scope
             for (auto locIt = locals.rbegin(); locIt != locals.rend(); ++locIt) {
                 if (locIt->depth < currentDepth) break;
-                if (locIt->name == name) throw CompileError("Variable '" + name + "' already declared in this scope.");
+                if (locIt->name == name) throw CompileError("Variable '" + name + "' already declared in this scope.", currentLine);
             }
         }
         
@@ -81,7 +81,7 @@ int32_t Compiler::resolveVariable(const std::string& name, bool declare) {
         } else {
             id = variablesCount++;
             if (id >= VM::MAX_VARIABLES) {
-                throw CompileError("Compile error: Variable limit exceeded (max " + std::to_string(VM::MAX_VARIABLES) + ")");
+                throw CompileError("Compile error: Variable limit exceeded (max " + std::to_string(VM::MAX_VARIABLES) + ")", currentLine);
             }
         }
         locals.push_back({name, currentDepth, id});
@@ -92,7 +92,7 @@ int32_t Compiler::resolveVariable(const std::string& name, bool declare) {
     if (it != localsIndex.end() && !it->second.empty()) {
         return it->second.back();
     }
-    throw CompileError("Undeclared variable '" + name + "'");
+    throw CompileError("Undeclared variable '" + name + "'", currentLine);
 }
 
 void Compiler::beginScope() {
@@ -154,21 +154,21 @@ void Compiler::visitBinaryExpr(BinaryExpr& expr) {
                     case TokenType::MINUS: return static_cast<int64_t>(a) - static_cast<int64_t>(b);
                     case TokenType::STAR:  return static_cast<int64_t>(a) * static_cast<int64_t>(b);
                     case TokenType::SLASH:
-                        if (b == 0) throw CompileError("Division by zero in constant expression");
-                        if (a == INT32_MIN && b == -1) throw CompileError("Integer overflow in constant division");
+                        if (b == 0) throw CompileError("Division by zero in constant expression", expr.op.line, expr.op.column);
+                        if (a == INT32_MIN && b == -1) throw CompileError("Integer overflow in constant division", expr.op.line, expr.op.column);
                         return static_cast<int64_t>(a) / b;
                     case TokenType::MOD:
-                        if (b == 0) throw CompileError("Modulo by zero in constant expression");
-                        if (a == INT32_MIN && b == -1) throw CompileError("Integer overflow in constant modulo");
+                        if (b == 0) throw CompileError("Modulo by zero in constant expression", expr.op.line, expr.op.column);
+                        if (a == INT32_MIN && b == -1) throw CompileError("Integer overflow in constant modulo", expr.op.line, expr.op.column);
                         return static_cast<int64_t>(a) % b;
                     case TokenType::BIT_XOR: return static_cast<int64_t>(a ^ b);
                     case TokenType::BIT_AND: return static_cast<int64_t>(a & b);
                     case TokenType::BIT_OR:  return static_cast<int64_t>(a | b);
                     case TokenType::SHL:
-                        if (b < 0 || b >= 32) throw CompileError("Invalid shift amount");
+                        if (b < 0 || b >= 32) throw CompileError("Invalid shift amount", expr.op.line, expr.op.column);
                         return static_cast<int64_t>(static_cast<int32_t>(static_cast<uint32_t>(a) << b));
                     case TokenType::SHR: {
-                        if (b < 0 || b >= 32) throw CompileError("Invalid shift amount");
+                        if (b < 0 || b >= 32) throw CompileError("Invalid shift amount", expr.op.line, expr.op.column);
                         uint32_t ua = static_cast<uint32_t>(a);
                         uint32_t shifted = ua >> b;
                         if (a < 0 && b > 0) shifted |= ~(UINT32_MAX >> b);
@@ -185,7 +185,7 @@ void Compiler::visitBinaryExpr(BinaryExpr& expr) {
             };
             if (auto result = tryFold()) {
                 if (*result > INT32_MAX || *result < INT32_MIN)
-                    throw CompileError("Integer overflow in constant expression");
+                    throw CompileError("Integer overflow in constant expression", expr.op.line, expr.op.column);
                 if (*result == 0) {
                     chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
                 } else if (*result == 1) {
@@ -221,7 +221,7 @@ void Compiler::visitBinaryExpr(BinaryExpr& expr) {
         case TokenType::SHL: chunk.write(static_cast<uint8_t>(Opcode::SHL), currentLine); break;
         case TokenType::SHR: chunk.write(static_cast<uint8_t>(Opcode::SHR), currentLine); break;
         case TokenType::BIT_OR: chunk.write(static_cast<uint8_t>(Opcode::BIT_OR), currentLine); break;
-        default: throw CompileError("Unknown binary operator");
+        default: throw CompileError("Unknown binary operator", expr.op.line, expr.op.column);
     }
 }
 
@@ -284,7 +284,7 @@ void Compiler::visitLogicalExpr(LogicalExpr& expr) {
         
         patchJmp(endJump);
     } else {
-        throw CompileError("Unknown logical operator");
+        throw CompileError("Unknown logical operator", expr.op.line, expr.op.column);
     }
 }
 
@@ -304,7 +304,7 @@ void Compiler::visitUnaryExpr(UnaryExpr& expr) {
             if (expr.op.type == TokenType::MINUS) {
                 long long result = -val;
                 if (result > INT32_MAX || result < INT32_MIN)
-                    throw CompileError("Integer overflow in constant negation");
+                    throw CompileError("Integer overflow in constant negation", expr.op.line, expr.op.column);
                 if (result == 0) chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
                 else if (result == 1) chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
                 else {
@@ -314,7 +314,7 @@ void Compiler::visitUnaryExpr(UnaryExpr& expr) {
                 return true;
             } else if (expr.op.type == TokenType::BIT_NOT) {
                 if (val > INT32_MAX || val < INT32_MIN)
-                    throw CompileError("Integer literal out of range");
+                    throw CompileError("Integer literal out of range", lit->value.line, lit->value.column);
                 int32_t result = ~static_cast<int32_t>(val);
                 if (result == 0) chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
                 else if (result == 1) chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
@@ -325,12 +325,12 @@ void Compiler::visitUnaryExpr(UnaryExpr& expr) {
                 return true;
             } else if (expr.op.type == TokenType::NOT) {
                 if (val > INT32_MAX || val < INT32_MIN)
-                    throw CompileError("Integer literal out of range");
+                    throw CompileError("Integer literal out of range", lit->value.line, lit->value.column);
                 chunk.write(static_cast<uint8_t>(val == 0 ? Opcode::PUSH_1 : Opcode::PUSH_0), currentLine);
                 return true;
             } else if (expr.op.type == TokenType::PLUS) {
                 if (val > INT32_MAX || val < INT32_MIN)
-                    throw CompileError("Integer literal out of range");
+                    throw CompileError("Integer literal out of range", lit->value.line, lit->value.column);
                 if (val == 0) chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
                 else if (val == 1) chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
                 else {
@@ -364,7 +364,7 @@ void Compiler::visitUnaryExpr(UnaryExpr& expr) {
     } else if (expr.op.type == TokenType::PLUS) {
         // Unary plus is a no-op -- value is already on the stack
     } else {
-        throw CompileError("Unknown unary operator");
+        throw CompileError("Unknown unary operator", expr.op.line, expr.op.column);
     }
 }
 
@@ -384,7 +384,7 @@ void Compiler::visitLiteralExpr(LiteralExpr& expr) {
     } else if (expr.value.type == TokenType::FALSE_LIT) {
         chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
     } else {
-        throw CompileError("Unknown literal type");
+        throw CompileError("Unknown literal type", expr.value.line, expr.value.column);
     }
 }
 
@@ -602,17 +602,19 @@ void Compiler::visitForStmt(ForStmt& stmt) {
     endScope();
 }
 
-void Compiler::visitBreakStmt(BreakStmt&) {
+void Compiler::visitBreakStmt(BreakStmt& stmt) {
+    currentLine = stmt.line;
     if (loopStack.empty()) {
-        throw CompileError("Cannot use 'break' outside of a loop");
+        throw CompileError("Cannot use 'break' outside of a loop", stmt.line);
     }
     int j = emitJmp(Opcode::JMP);
     loopStack.back().breakJumps.push_back(j);
 }
 
-void Compiler::visitContinueStmt(ContinueStmt&) {
+void Compiler::visitContinueStmt(ContinueStmt& stmt) {
+    currentLine = stmt.line;
     if (loopStack.empty()) {
-        throw CompileError("Cannot use 'continue' outside of a loop");
+        throw CompileError("Cannot use 'continue' outside of a loop", stmt.line);
     }
     LoopContext& ctx = loopStack.back();
     if (ctx.continuePatchesToIncrement) {
