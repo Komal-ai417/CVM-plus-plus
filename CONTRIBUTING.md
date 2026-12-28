@@ -1,6 +1,6 @@
 # Contributing to CVM++
 
-Thank you for your interest in contributing! We welcome contributions ranging from bug fixes to new language features and VM optimizations.
+Thank you for your interest in CVM++! We welcome contributions ranging from bug fixes to new language features and VM optimizations.
 
 ## Development Workflow
 

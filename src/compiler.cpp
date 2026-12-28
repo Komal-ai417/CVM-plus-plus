@@ -314,7 +314,7 @@ void Compiler::visitUnaryExpr(UnaryExpr& expr) {
                 return true;
             } else if (expr.op.type == TokenType::BIT_NOT) {
                 if (val > INT32_MAX || val < INT32_MIN)
-                    throw CompileError("Integer literal out of range", lit->value.line, lit->value.column);
+                    throw CompileError("Integer literal out of range: " + lit->value.value, lit->value.line, lit->value.column);
                 int32_t result = ~static_cast<int32_t>(val);
                 if (result == 0) chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
                 else if (result == 1) chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
@@ -325,12 +325,12 @@ void Compiler::visitUnaryExpr(UnaryExpr& expr) {
                 return true;
             } else if (expr.op.type == TokenType::NOT) {
                 if (val > INT32_MAX || val < INT32_MIN)
-                    throw CompileError("Integer literal out of range", lit->value.line, lit->value.column);
+                    throw CompileError("Integer literal out of range: " + lit->value.value, lit->value.line, lit->value.column);
                 chunk.write(static_cast<uint8_t>(val == 0 ? Opcode::PUSH_1 : Opcode::PUSH_0), currentLine);
                 return true;
             } else if (expr.op.type == TokenType::PLUS) {
                 if (val > INT32_MAX || val < INT32_MIN)
-                    throw CompileError("Integer literal out of range", lit->value.line, lit->value.column);
+                    throw CompileError("Integer literal out of range: " + lit->value.value, lit->value.line, lit->value.column);
                 if (val == 0) chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
                 else if (val == 1) chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
                 else {
@@ -355,6 +355,7 @@ void Compiler::visitUnaryExpr(UnaryExpr& expr) {
 
     // --- Runtime evaluation ---
     expr.right->accept(*this);
+    currentLine = expr.line;
     if (expr.op.type == TokenType::BIT_NOT) {
         chunk.write(static_cast<uint8_t>(Opcode::BIT_NOT), currentLine);
     } else if (expr.op.type == TokenType::NOT) {

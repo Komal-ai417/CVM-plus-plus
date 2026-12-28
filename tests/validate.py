@@ -125,14 +125,14 @@ class Checks:
                     }
                     if(i==2) break;
                 }
-                print n;""", [48]),
+                print n;"", [48]),
             ("scope-reuse", "let x=9; {let x=x+1; print x;} {let y; print y;} print x;", [10,0,9]),
             ("for-shadow", "let i=40; for(let i=0;i<2;++i){print i;} print i;", [0,1,40]),
             ("skip-rhs", """
                 let f=0; let t=42; let z=0;
                 print f && (z=1); print t || (z=2); print z;
                 print t && (z=7); print z; print f || (z=9); print z;
-                print t || (1/f); print f && (1/f);""", [0,1,0,1,7,1,9,1,0]),
+                print t || (1/f); print f && (1/f);"", [0,1,0,1,7,1,9,1,0]),
             ("mixed-precedence", "print 2 | 4 ^ 6 & 3; print 3 << 1 + 2; print 4 | 2 && 0; print 2 & 3 == 2;",
              [6,24,0,0]),
             ("bitwise-parity", "let a=5; let b=3; print 5^3; print a^b; print ~a; print ~5;", [6,6,-6,-6]),
@@ -224,6 +224,8 @@ class Checks:
         self.check("dump-parse", "--dump", source="print 1; let bad=;", error=r"Parser Error")
         self.check("operator-line", source="let z=0;\nprint 1 /\n z;",
                    error=r"Runtime Error \[line 2\].*Division by zero")
+        self.check("unary-operator-line", source="let n=-2147483648;\nprint -\nn;",
+                   error=r"Runtime Error \[line 2\].*overflow in negation")
         cases = [
             ("prefix", "print 0x;", r"Lexer Error.*Expected hex digits"),
             ("block", "/* never closed", r"Lexer Error.*Unterminated block comment"),
@@ -242,7 +244,7 @@ class Checks:
             ("constant-mod", "print 1%0;", r"Compile Error \[line 1(:\d+)?\].*Modulo by zero"),
             ("constant-shift", "print 2<<32;", r"Compile Error \[line 1(:\d+)?\].*Invalid shift"),
             ("constant-neg", "print -2147483649;", r"Compile Error \[line 1(:\d+)?\].*overflow in constant negation"),
-            ("constant-bitnot", "print ~2147483648;", r"Compile Error \[line 1(:\d+)?\].*out of range"),
+            ("constant-bitnot", "print ~2147483648;", r"Compile Error \[line 1(:\d+)?\].*out of range: 2147483648"),
         ]
         for name, src, regex in cases:
             self.check(name, source=src, error=regex)
@@ -268,6 +270,7 @@ class Checks:
             ("overflow", "let n=2147483647; n+1; print 42;", "Runtime Error.*overflow in addition"),
             ("name", "missing; print 42;", r"Compile Error \[line 1\].*Undeclared variable"),
             ("if-range", "if(2147483648) print 42;", r"Compile Error \[line 1(:\d+)?\].*out of range"),
+            ("while-range", "while(2147483648) print 42;", r"Compile Error \[line 1(:\d+)?\].*out of range"),
             ("constant", "1/0; print 42;", r"Compile Error \[line 1(:\d+)?\].*Division by zero"),
         ]:
             self.check(name, source=source, error=pattern)
