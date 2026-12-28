@@ -39,7 +39,6 @@ class Checks:
     def __init__(self, args, tmp):
         self.bin = args.binary.resolve()
         self.tests = args.root.resolve() / "tests"
-        self.profile = args.profile
         self.tmp = tmp
         self.timeout = args.timeout
         self.count = Counter()
@@ -84,7 +83,7 @@ class Checks:
             else:
                 if repl:
                     # Ignore the version banner and prompts. Keep every program output line.
-                    parts = stdout.split("cvm> " if self.profile == "main" else "> ")
+                    parts = stdout.split("cvm> ")
                     if len(parts) == 1:
                         raise ValueError("no REPL prompt")
                     stdout = "".join(parts[1:])
@@ -101,10 +100,6 @@ class Checks:
 
     def fixtures(self):
         wanted = set(EXPECTED)
-        if self.profile != "main":
-            wanted.remove("test_script")
-        if self.profile == "base":
-            wanted.remove("edge_cases")
         found = {f.stem for f in self.tests.glob("*.cvm")}
         if found != wanted:
             raise SystemExit(f"Fixture inventory changed. Missing {wanted-found}, no oracle for {found-wanted}")
@@ -164,7 +159,7 @@ class Checks:
             simple = set(("PUSH_0 PUSH_1 ADD SUB MUL DIV MOD EQ NEQ LT GT LTE GTE BIT_XOR BIT_AND "
                           "BIT_OR SHL SHR BIT_NOT NOT NORMALIZE NEG POP PRINT INPUT HALT").split())
             widths = {"PUSH_INT": 5, "PUSH_BOOL": 2, "JMP": 5, "JMP_IF_FALSE": 5}
-            widths.update(dict.fromkeys(["GET_VAR", "SET_VAR", "SET_VAR_PUSH"], 3 if main else 5))
+            widths.update(dict.fromkeys(["GET_VAR", "SET_VAR", "SET_VAR_PUSH"], 3))
             offsets, jumps, ops, byline = {}, [], [], {}
             pos = 0
             line = None
@@ -195,7 +190,7 @@ class Checks:
             if ops[-1:] != ["HALT"] or ops.count("HALT") != 1 or any(t not in offsets for _, t in jumps):
                 raise ValueError("invalid HALT or jump destination")
             if test == "fibonacci":
-                gold = [(21,68),(63,12)] if main else [(41,112),(107,30)]
+                gold = [(21,68),(63,12)]
                 if jumps != gold:
                     raise ValueError(f"expected forward and backward targets {gold}, got {jumps}")
             if test == "o3_rle_test" and (byline.get(4, []).count("PRINT") != 2 or
@@ -214,12 +209,8 @@ class Checks:
             if test == "input" and ops != ["INPUT", "PRINT", "HALT"]:
                 raise ValueError("dump must not read stdin or execute the program")
 
-        main = self.profile == "main"
-        names = ["fibonacci", "o3_rle_test", "o2_logical_folding", "b6_unary_folding"]
-        if self.profile != "base":
-            names.append("edge_cases")
-        if main:
-            names.append("test_script")
+        names = ["fibonacci", "o3_rle_test", "o2_logical_folding", "b6_unary_folding",
+                 "edge_cases", "test_script"]
         for name in names:
             self.check(name, "--dump", self.tests / (name + ".cvm"), inspect=lambda text: inspect(text, name))
         self.check("input", "--dump", source="print input;", inspect=lambda text: inspect(text, "input"))
@@ -239,17 +230,19 @@ class Checks:
             ("invalid-digit", "print 0b2;", r"Lexer Error.*Expected binary digits"),
             ("parse-no-partial", "print 10; let a = ; print 42;", r"Parser Error.*Expect expression"),
             ("invalid-target", "(2+3)=4;", r"Parser Error.*Invalid assignment target"),
-            ("duplicate", "let a=1; let a=2;", r"Compile Error.*already declared"),
-            ("scope-exit", "{let x=1;} print x;", r"Compile Error.*Undeclared variable"),
-            ("for-exit", "for(let i=0;i<1;i++){} print i;", r"Compile Error.*Undeclared variable"),
-            ("break", "break;", r"Compile Error.*outside of a loop"),
-            ("continue", "continue;", r"Compile Error.*outside of a loop"),
-            ("range", "print 2147483648;", r"Compile Error.*out of range"),
-            ("constant-add", "print 2147483647+1;", r"Compile Error.*overflow"),
-            ("constant-mul", "print 50000*50000;", r"Compile Error.*overflow"),
-            ("constant-zero", "print 1/0;", r"Compile Error.*Division by zero"),
-            ("constant-mod", "print 1%0;", r"Compile Error.*Modulo by zero"),
-            ("constant-shift", "print 2<<32;", r"Compile Error.*Invalid shift"),
+            ("duplicate", "let a=1; let a=2;", r"Compile Error \[line 1\].*already declared"),
+            ("scope-exit", "{let x=1;} print x;", r"Compile Error \[line 1\].*Undeclared variable"),
+            ("for-exit", "for(let i=0;i<1;i++){} print i;", r"Compile Error \[line 1\].*Undeclared variable"),
+            ("break", "break;", r"Compile Error \[line 1\].*outside of a loop"),
+            ("continue", "continue;", r"Compile Error \[line 1\].*outside of a loop"),
+            ("range", "print 2147483648;", r"Compile Error \[line 1(:\d+)?\].*out of range"),
+            ("constant-add", "print 2147483647+1;", r"Compile Error \[line 1(:\d+)?\].*overflow"),
+            ("constant-mul", "print 50000*50000;", r"Compile Error \[line 1(:\d+)?\].*overflow"),
+            ("constant-zero", "print 1/0;", r"Compile Error \[line 1(:\d+)?\].*Division by zero"),
+            ("constant-mod", "print 1%0;", r"Compile Error \[line 1(:\d+)?\].*Modulo by zero"),
+            ("constant-shift", "print 2<<32;", r"Compile Error \[line 1(:\d+)?\].*Invalid shift"),
+            ("constant-neg", "print -2147483649;", r"Compile Error \[line 1(:\d+)?\].*overflow in constant negation"),
+            ("constant-bitnot", "print ~2147483648;", r"Compile Error \[line 1(:\d+)?\].*out of range"),
         ]
         for name, src, regex in cases:
             self.check(name, source=src, error=regex)
@@ -273,9 +266,9 @@ class Checks:
         for name, source, pattern in [
             ("div", "let z=0; 5/z; print 42;", "Runtime Error.*Division by zero"),
             ("overflow", "let n=2147483647; n+1; print 42;", "Runtime Error.*overflow in addition"),
-            ("name", "missing; print 42;", "Compile Error.*Undeclared variable"),
-            ("if-range", "if(2147483648) print 42;", "Compile Error.*out of range"),
-            ("constant", "1/0; print 42;", "Compile Error.*Division by zero"),
+            ("name", "missing; print 42;", r"Compile Error \[line 1\].*Undeclared variable"),
+            ("if-range", "if(2147483648) print 42;", r"Compile Error \[line 1(:\d+)?\].*out of range"),
+            ("constant", "1/0; print 42;", r"Compile Error \[line 1(:\d+)?\].*Division by zero"),
         ]:
             self.check(name, source=source, error=pattern)
 
@@ -318,8 +311,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("binary", type=Path, help="path to cvm or cvm.exe")
     ap.add_argument("root", type=Path, nargs="?", default=Path("."), help="source root containing tests")
-    ap.add_argument("--profile", choices=["base","merge","main"], default="main",
-                    help="fixture inventory, prompts and bytecode layout")
     ap.add_argument("--groups", nargs="+", choices=GROUPS, default=GROUPS)
     ap.add_argument("--timeout", type=float, default=4.0)
     ap.add_argument("-v", "--verbose", action="store_true")
