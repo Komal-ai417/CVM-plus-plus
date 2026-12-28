@@ -1,6 +1,6 @@
 # Contributing to CVM++
 
-Thank you for your interest in CVM++! We welcome contributions ranging from bug fixes to new language features and VM optimizations.
+Thank you for your interest in contributing! We welcome contributions ranging from bug fixes to new language features and VM optimizations.
 
 ## Development Workflow
 
@@ -15,6 +15,12 @@ Thank you for your interest in CVM++! We welcome contributions ranging from bug 
 5. **Test**: Run the entire regression suite to ensure no existing behavior is broken.
    ```bash
    # Linux/macOS
+   for f in tests/*.cvm; do ./build/cvm "$f"; done
+
+   # Interactive scripts read input; feed them their scripted stdin
+   # ./build/cvm tests/calculator.cvm < tests/calculator.stdin
+
+   # Full checker (Linux/macOS)
    python3 tests/validate.py ./build/cvm .
 
    # Windows (multi-configuration Debug build)
