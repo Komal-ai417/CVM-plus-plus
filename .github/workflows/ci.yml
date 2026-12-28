@@ -23,6 +23,72 @@ jobs:
     - name: Build
       run: cmake --build build --config Release
 
+    - name: Run tests (Linux/macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        run_one() {
+          if [ -f "${1%.cvm}.stdin" ]; then
+            # Interactive scripts read input; tests/<name>.stdin provides it.
+            ./build/cvm "$1" < "${1%.cvm}.stdin"
+          else
+            ./build/cvm "$1"
+          fi
+        }
+        passed=0
+        failed=0
+        for f in tests/*.cvm; do
+          echo "--- Running: $f ---"
+          if run_one "$f"; then
+            passed=$((passed + 1))
+          else
+            echo "FAILED: $f"
+            failed=$((failed + 1))
+          fi
+        done
+        echo ""
+        echo "Results: $passed passed, $failed failed"
+        if [ $failed -ne 0 ]; then exit 1; fi
+
+    - name: Run tests (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        function Invoke-Cvm([string]$Script) {
+          # Interactive scripts read input; tests/<name>.stdin provides it.
+          $stdin = [IO.Path]::ChangeExtension($Script, '.stdin')
+          if (Test-Path $stdin) {
+            Get-Content $stdin -Raw | & .\build\Release\cvm.exe $Script 2>&1
+          } else {
+            & .\build\Release\cvm.exe $Script 2>&1
+          }
+        }
+        $passed = 0
+        $failed = 0
+        Get-ChildItem .\tests\*.cvm | ForEach-Object {
+          Write-Host "--- Running: $($_.Name) ---"
+          Invoke-Cvm $_.FullName
+          if ($LASTEXITCODE -eq 0) {
+            $passed++
+          } else {
+            Write-Host "FAILED: $($_.Name)"
+            $failed++
+          }
+        }
+        Write-Host ""
+        Write-Host "Results: $passed passed, $failed failed"
+        if ($failed -ne 0) { exit 1 }
+
+    - name: Disassembler smoke test (Linux/macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: ./build/cvm --dump tests/fibonacci.cvm
+
+    - name: Disassembler smoke test (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: .\build\Release\cvm.exe --dump tests\fibonacci.cvm
+
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
