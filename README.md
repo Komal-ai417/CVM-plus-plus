@@ -249,7 +249,21 @@ The `tests/` directory contains regression and feature tests:
 | `calculator.cvm`         | Fixed inputs for arithmetic, division by zero and unknown operations |
 | `truth_machine.cvm`      | Input 0 terminates. Input 1 intentionally loops forever. |
 
-After a Release build, run the checks from the project root using Python 3.9 or later.
+Run all tests:
+
+```bash
+# Linux/macOS
+for f in tests/*.cvm; do echo "=== $f ===" && ./build/cvm "$f"; done
+
+# Windows (PowerShell)
+Get-ChildItem .\tests\*.cvm | ForEach-Object { Write-Host "=== $($_.Name) ===" ; .\build\cvm.exe $_.FullName }
+```
+
+`calculator.cvm` and `truth_machine.cvm` read `input`; pipe fixed values into them so they finish, for
+example `printf '1\n19\n23\n' | ./build/cvm tests/calculator.cvm`. In CI each script takes its stdin from
+the matching `tests/<name>.stdin` file when one exists.
+
+For the full black-box regression checks, run the checker from the project root using Python 3.9 or later:
 
 ```bash
 # Linux and macOS
