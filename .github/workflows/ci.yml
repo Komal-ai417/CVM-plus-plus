@@ -23,51 +23,14 @@ jobs:
     - name: Build
       run: cmake --build build --config Release
 
-    - name: Run tests (Linux/macOS)
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Check CVM++ results, diagnostics and bytecode (Linux/macOS)
       if: runner.os != 'Windows'
-      shell: bash
-      run: |
-        passed=0
-        failed=0
-        for f in tests/*.cvm; do
-          echo "--- Running: $f ---"
-          if ./build/cvm "$f"; then
-            passed=$((passed + 1))
-          else
-            echo "FAILED: $f"
-            failed=$((failed + 1))
-          fi
-        done
-        echo ""
-        echo "Results: $passed passed, $failed failed"
-        if [ $failed -ne 0 ]; then exit 1; fi
+      run: python tests/validate.py ./build/cvm .
 
-    - name: Run tests (Windows)
+    - name: Check CVM++ results, diagnostics and bytecode (Windows)
       if: runner.os == 'Windows'
-      shell: pwsh
-      run: |
-        $passed = 0
-        $failed = 0
-        Get-ChildItem .\tests\*.cvm | ForEach-Object {
-          Write-Host "--- Running: $($_.Name) ---"
-          & .\build\Release\cvm.exe $_.FullName 2>&1
-          if ($LASTEXITCODE -eq 0) {
-            $passed++
-          } else {
-            Write-Host "FAILED: $($_.Name)"
-            $failed++
-          }
-        }
-        Write-Host ""
-        Write-Host "Results: $passed passed, $failed failed"
-        if ($failed -ne 0) { exit 1 }
-
-    - name: Disassembler smoke test (Linux/macOS)
-      if: runner.os != 'Windows'
-      shell: bash
-      run: ./build/cvm --dump tests/fibonacci.cvm
-
-    - name: Disassembler smoke test (Windows)
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: .\build\Release\cvm.exe --dump tests\fibonacci.cvm
+      run: python tests/validate.py ./build/Release/cvm.exe .

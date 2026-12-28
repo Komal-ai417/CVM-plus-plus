@@ -13,28 +13,16 @@
 #include "error.h"
 #include <optional>
 
-static bool isPure(Expression* expr) {
-    if (!expr) return true;
-    switch (expr->nodeType) {
-        case NodeType::AssignExpr:
-        case NodeType::UpdateExpr:
-        case NodeType::InputExpr:
-            return false;
-        case NodeType::BinaryExpr: {
-            auto* b = static_cast<BinaryExpr*>(expr);
-            return isPure(b->left.get()) && isPure(b->right.get());
-        }
-        case NodeType::UnaryExpr: {
-            auto* u = static_cast<UnaryExpr*>(expr);
-            return isPure(u->right.get());
-        }
-        case NodeType::LogicalExpr: {
-            auto* l = static_cast<LogicalExpr*>(expr);
-            return isPure(l->left.get()) && isPure(l->right.get());
-        }
-        default:
-            return true;
+static int32_t checkedInteger(const Token& token) {
+    try {
+        const auto value = std::stoll(token.value);
+        if (value >= INT32_MIN && value <= INT32_MAX) return static_cast<int32_t>(value);
+    } catch (const std::out_of_range&) {
+        // Both int64 and int32 overflow use the same language diagnostic.
+    } catch (const std::invalid_argument&) {
+        throw CompileError("Invalid integer literal: " + token.value, token.line, token.column);
     }
+    throw CompileError("Integer literal out of range: " + token.value, token.line, token.column);
 }
 
 Compiler::Compiler() {}
@@ -57,16 +45,20 @@ Chunk Compiler::compile(const std::vector<std::unique_ptr<Statement>>& statement
         return chunk;
     } catch (...) {
         currentDepth = initialDepth;
-        while (locals.size() > initialLocals) {
-            freeIds.push_back(locals.back().id);
-            auto& stack = localsIndex[locals.back().name];
-            stack.pop_back();
-            if (stack.empty()) {
-                localsIndex.erase(locals.back().name);
-            }
-            locals.pop_back();
-        }
+        loopStack.clear();
+        rollbackDeclarations(initialLocals);
         throw;
+    }
+}
+
+void Compiler::rollbackDeclarations(std::size_t count) {
+    while (locals.size() > count) {
+        const auto& local = locals.back();
+        freeIds.push_back(local.id);
+        auto& stack = localsIndex.at(local.name);
+        stack.pop_back();
+        if (stack.empty()) localsIndex.erase(local.name);
+        locals.pop_back();
     }
 }
 
@@ -155,14 +147,8 @@ void Compiler::visitBinaryExpr(BinaryExpr& expr) {
         auto* rightLit = static_cast<LiteralExpr*>(expr.right.get());
         if (leftLit->value.type == TokenType::NUMBER && rightLit->value.type == TokenType::NUMBER) {
             auto tryFold = [&]() -> std::optional<int64_t> {
-                long long aLL = std::stoll(leftLit->value.value);
-                long long bLL = std::stoll(rightLit->value.value);
-                if (aLL > INT32_MAX || aLL < INT32_MIN)
-                    throw CompileError("Integer literal out of range in constant expression");
-                if (bLL > INT32_MAX || bLL < INT32_MIN)
-                    throw CompileError("Integer literal out of range in constant expression");
-                int32_t a = static_cast<int32_t>(aLL);
-                int32_t b = static_cast<int32_t>(bLL);
+                const int32_t a = checkedInteger(leftLit->value);
+                const int32_t b = checkedInteger(rightLit->value);
                 switch (expr.op.type) {
                     case TokenType::PLUS:  return static_cast<int64_t>(a) + static_cast<int64_t>(b);
                     case TokenType::MINUS: return static_cast<int64_t>(a) - static_cast<int64_t>(b);
@@ -216,6 +202,7 @@ void Compiler::visitBinaryExpr(BinaryExpr& expr) {
     // Runtime evaluation
     expr.left->accept(*this);
     expr.right->accept(*this);
+    currentLine = expr.line;
 
     switch (expr.op.type) {
         case TokenType::PLUS: chunk.write(static_cast<uint8_t>(Opcode::ADD), currentLine); break;
@@ -385,21 +372,12 @@ void Compiler::visitLiteralExpr(LiteralExpr& expr) {
     currentLine = expr.line;
 
     if (expr.value.type == TokenType::NUMBER) {
-        try {
-            long long val = std::stoll(expr.value.value);
-            if (val > INT32_MAX || val < INT32_MIN) {
-                throw CompileError("Integer literal out of range: " + expr.value.value);
-            }
-            if (val == 0) chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
-            else if (val == 1) chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
-            else {
-                chunk.write(static_cast<uint8_t>(Opcode::PUSH_INT), currentLine);
-                chunk.writeInt(static_cast<int32_t>(val), currentLine);
-            }
-        } catch (const std::out_of_range&) {
-            throw CompileError("Integer literal out of range: " + expr.value.value);
-        } catch (const std::invalid_argument&) {
-            throw CompileError("Invalid integer literal: " + expr.value.value);
+        const int32_t val = checkedInteger(expr.value);
+        if (val == 0) chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
+        else if (val == 1) chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
+        else {
+            chunk.write(static_cast<uint8_t>(Opcode::PUSH_INT), currentLine);
+            chunk.writeInt(val, currentLine);
         }
     } else if (expr.value.type == TokenType::TRUE_LIT) {
         chunk.write(static_cast<uint8_t>(Opcode::PUSH_1), currentLine);
@@ -469,7 +447,16 @@ void Compiler::visitBlockStmt(BlockStmt& stmt) {
 void Compiler::visitExpressionStmt(ExpressionStmt& stmt) {
     currentLine = stmt.line;
 
-    if (isPure(stmt.expr.get())) return;
+    // Elide only checked, non-trapping loads. Unused arithmetic can still fail.
+    if (stmt.expr->nodeType == NodeType::LiteralExpr) {
+        const auto& token = static_cast<LiteralExpr&>(*stmt.expr).value;
+        if (token.type == TokenType::NUMBER) checkedInteger(token);
+        return;
+    }
+    if (stmt.expr->nodeType == NodeType::VariableExpr) {
+        resolveVariable(static_cast<VariableExpr&>(*stmt.expr).name.value, false);
+        return;
+    }
     stmt.expr->accept(*this);
     chunk.write(static_cast<uint8_t>(Opcode::POP), currentLine); 
 }
@@ -497,7 +484,8 @@ void Compiler::visitIfStmt(IfStmt& stmt) {
         if (lit->value.type == TokenType::TRUE_LIT) isStaticTrue = true;
         else if (lit->value.type == TokenType::FALSE_LIT) isStaticFalse = true;
         else if (lit->value.type == TokenType::NUMBER) {
-            try { if (std::stoll(lit->value.value) == 0) isStaticFalse = true; else isStaticTrue = true; } catch(...) {}
+            isStaticTrue = checkedInteger(lit->value) != 0;
+            isStaticFalse = !isStaticTrue;
         }
     }
 
@@ -533,7 +521,7 @@ void Compiler::visitWhileStmt(WhileStmt& stmt) {
         auto* lit = static_cast<LiteralExpr*>(stmt.condition.get());
         if (lit->value.type == TokenType::FALSE_LIT) isStaticFalse = true;
         else if (lit->value.type == TokenType::NUMBER) {
-            try { if (std::stoll(lit->value.value) == 0) isStaticFalse = true; } catch(...) {}
+            isStaticFalse = checkedInteger(lit->value) == 0;
         }
     }
 

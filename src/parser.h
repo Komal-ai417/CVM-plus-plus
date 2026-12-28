@@ -19,10 +19,12 @@ class Parser {
 public:
     explicit Parser(const std::vector<Token>& tokens);
     std::vector<std::unique_ptr<Statement>> parse();
+    [[nodiscard]] bool hadError() const { return failed; }
 
 private:
     const std::vector<Token>& tokens;
     size_t current;
+    bool failed = false;
 
     // Helpers
     [[nodiscard]] const Token& peek() const;

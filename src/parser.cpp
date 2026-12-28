@@ -89,6 +89,7 @@ std::unique_ptr<Statement> Parser::declaration() {
         if (match({TokenType::LET})) return letDeclaration();
         return statement();
     } catch (const ParseError& error) {
+        failed = true;
         std::cerr << error.what() << '\n';
         synchronize();
         return nullptr;

@@ -3,7 +3,7 @@
  * @brief Bytecode disassembler implementation for human-readable output.
  *
  * Pretty-prints compiled bytecode with source line annotations and resolved
- * jump targets. Handles four instruction formats (simple, constant, byte, jump)
+ * jump targets. Handles simple, constant, byte, short and jump instructions
  * and collapses consecutive same-line instructions with a '|' marker for
  * cleaner output. Used by the --dump CLI flag and "disasm on" REPL command.
  */

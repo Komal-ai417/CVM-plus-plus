@@ -15,7 +15,10 @@ Thank you for your interest in CVM++! We welcome contributions ranging from bug 
 5. **Test**: Run the entire regression suite to ensure no existing behavior is broken.
    ```bash
    # Linux/macOS
-   for f in tests/*.cvm; do ./build/cvm "$f"; done
+   python3 tests/validate.py ./build/cvm .
+
+   # Windows (multi-configuration Debug build)
+   python tests/validate.py ./build/Debug/cvm.exe .
    ```
 6. **Format**: Please format your C++ code using the provided `.clang-format` file before committing.
 
@@ -28,5 +31,5 @@ Thank you for your interest in CVM++! We welcome contributions ranging from bug 
 ## Pull Request Process
 
 - Ensure your code compiles cleanly with `-Wall -Wextra -Wpedantic -Werror`.
-- Add a new `.cvm` test file in the `tests/` directory for any new feature.
+- For each new feature, add a `.cvm` script in `tests/` and its expected output in `tests/validate.py`. Include fixed input for interactive scripts.
 - Provide a clear description of the problem solved and the performance implications (if any) in your PR.

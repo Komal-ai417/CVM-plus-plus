@@ -32,13 +32,15 @@ struct RunOptions {
     bool dumpOnly = false;      // CLI: disassemble without executing.
 };
 
-void run(const std::string& source, Compiler& compiler, VM& vm, const RunOptions& opts) {
+bool run(const std::string& source, Compiler& compiler, VM& vm, const RunOptions& opts) {
+    const auto before = compiler.declarationCount();
     try {
         Lexer lexer(source);
         auto tokens = lexer.tokenize();
 
         Parser parser(tokens);
         auto statements = parser.parse();
+        if (parser.hadError()) return false;
 
         Chunk chunk = compiler.compile(statements);
 
@@ -49,19 +51,17 @@ void run(const std::string& source, Compiler& compiler, VM& vm, const RunOptions
         if (!opts.dumpOnly) {
             vm.execute(chunk);
         }
-    } catch (const LexError& e) {
-        std::cerr << "Error: " << e.what() << '\n';
-    } catch (const ParseError& e) {
-        std::cerr << "Error: " << e.what() << '\n';
-    } catch (const CompileError& e) {
-        std::cerr << "Error: " << e.what() << '\n';
-    } catch (const RuntimeError& e) {
+        return true;
+    } catch (const CVMError& e) {
+        // A failed initializer must not make an uninitialized slot visible in the REPL.
+        compiler.rollbackDeclarations(before);
         std::cerr << "Error: " << e.what() << '\n';
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << '\n';
         compiler.reset();
         vm.reset();
     }
+    return false;
 }
 
 void repl() {
@@ -90,17 +90,17 @@ void repl() {
     }
 }
 
-void runFile(const std::string& path, const RunOptions& opts) {
+bool runFile(const std::string& path, const RunOptions& opts) {
     std::ifstream file(path);
     if (!file.is_open()) {
         std::cerr << "Could not open file: " << path << '\n';
-        return;
+        return false;
     }
     std::stringstream buffer;
     buffer << file.rdbuf();
     VM vm;
     Compiler compiler;
-    run(buffer.str(), compiler, vm, opts);
+    return run(buffer.str(), compiler, vm, opts);
 }
 
 void printUsage() {
@@ -152,7 +152,7 @@ int main(int argc, char* argv[]) {
             printUsage();
             return 1;
         }
-        runFile(path, opts);
+        return runFile(path, opts) ? 0 : 1;
     }
     return 0;
 }

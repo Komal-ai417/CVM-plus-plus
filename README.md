@@ -26,7 +26,7 @@
 
 - **Stack-Based VM** — Executes tightly packed bytecode with bounded stack operations and runtime overflow/underflow protection.
 - **Direct Threading (Computed Gotos)** — Fetch-decode-execute loop utilizes computed gotos on GCC/Clang to completely eliminate branch mispredictions for extreme opcode throughput.
-- **Aggressive Dead-Code Elimination** — Statically evaluates conditions to strip unreachable branches, while aggressively pruning purely effect-less code statements.
+- **Dead-Code Elimination** — The compiler removes unreachable branches with literal conditions and skips unused literal and variable loads after validation. Unused arithmetic still runs when it can raise an error.
 - **Single-Pass Compiler** — Translates the AST directly into dense, RLE-compressed bytecode in one linear pass.
 - **Constant Folding** — Binary, unary, and logical expressions on literal operands are evaluated at compile time, eliminating runtime overhead.
 - **Deep Block Scoping** — Full lexical scoping with variable shadowing. Nested scopes clean up automatically on exit.
@@ -243,16 +243,30 @@ The `tests/` directory contains regression and feature tests:
 | `b6_unary_folding.cvm`   | Compile-time unary constant folding            |
 | `o2_logical_folding.cvm` | Logical expression constant folding            |
 | `phase3_features.cvm`    | Block comments, hex/bin/oct, empty `for(;;)`   |
+| `edge_cases.cvm`         | 20 outputs for boundaries, shadowing, precedence, bitwise operators, short circuiting, a single loop and updates |
+| `o3_rle_test.cvm`        | Repeated source lines, line gaps and jump targets |
+| `test_script.cvm`        | Constant conditions, skipped branches and unused expression results |
+| `calculator.cvm`         | Fixed inputs for arithmetic, division by zero and unknown operations |
+| `truth_machine.cvm`      | Input 0 terminates. Input 1 intentionally loops forever. |
 
-Run all tests:
+After a Release build, run the checks from the project root using Python 3.9 or later.
 
 ```bash
-# Linux/macOS
-for f in tests/*.cvm; do echo "=== $f ===" && ./build/cvm "$f"; done
+# Linux and macOS
+python3 tests/validate.py ./build/cvm .
 
-# Windows (PowerShell)
-Get-ChildItem .\tests\*.cvm | ForEach-Object { Write-Host "=== $($_.Name) ===" ; .\build\cvm.exe $_.FullName }
+# Windows PowerShell with a multi-configuration generator
+python tests/validate.py ./build/Release/cvm.exe .
 ```
+
+The runner supplies input, sets timeouts, checks output and diagnostics, and validates the disassembly.
+Use `--groups fixtures` for only the checked-in scripts or `-v` to list each check. Add expectations in
+`tests/validate.py` when adding a new script.
+
+Script and dump errors return a nonzero process status. A parse error prevents execution of the whole
+script or REPL line. After a runtime error in the REPL, new names from that line are discarded.
+Earlier writes to existing variables and printed output are retained. An unused expression can still
+raise an arithmetic error.
 
 ---
 
