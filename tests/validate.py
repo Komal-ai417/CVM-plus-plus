@@ -125,14 +125,14 @@ class Checks:
                     }
                     if(i==2) break;
                 }
-                print n;"", [48]),
+                print n;""", [48]),
             ("scope-reuse", "let x=9; {let x=x+1; print x;} {let y; print y;} print x;", [10,0,9]),
             ("for-shadow", "let i=40; for(let i=0;i<2;++i){print i;} print i;", [0,1,40]),
             ("skip-rhs", """
                 let f=0; let t=42; let z=0;
                 print f && (z=1); print t || (z=2); print z;
                 print t && (z=7); print z; print f || (z=9); print z;
-                print t || (1/f); print f && (1/f);"", [0,1,0,1,7,1,9,1,0]),
+                print t || (1/f); print f && (1/f);""", [0,1,0,1,7,1,9,1,0]),
             ("mixed-precedence", "print 2 | 4 ^ 6 & 3; print 3 << 1 + 2; print 4 | 2 && 0; print 2 & 3 == 2;",
              [6,24,0,0]),
             ("bitwise-parity", "let a=5; let b=3; print 5^3; print a^b; print ~a; print ~5;", [6,6,-6,-6]),
