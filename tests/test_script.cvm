@@ -6,6 +6,6 @@ if (false) {
 while (false) {
     y = 200;
 }
-x + y; // Pure expression, should be ignored
+x + y; // Bare expression: fully compiled and evaluated, then its result is discarded
 print x;
 print y;

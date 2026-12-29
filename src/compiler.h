@@ -14,6 +14,7 @@
 #include "ast.h"
 #include "opcode.h"
 #include "chunk.h"
+#include <cstddef>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -27,6 +28,8 @@ struct Local {
 class Compiler : public ASTVisitor {
 public:
     Compiler();
+    [[nodiscard]] std::size_t declarationCount() const { return locals.size(); }
+    void rollbackDeclarations(std::size_t count);
     Chunk compile(const std::vector<std::unique_ptr<Statement>>& statements);
     void reset() { chunk = Chunk(); locals.clear(); localsIndex.clear(); freeIds.clear(); variablesCount = 0; currentDepth = 0; loopStack.clear(); currentLine = 0; }
 

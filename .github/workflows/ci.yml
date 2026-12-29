@@ -27,11 +27,19 @@ jobs:
       if: runner.os != 'Windows'
       shell: bash
       run: |
+        run_one() {
+          if [ -f "${1%.cvm}.stdin" ]; then
+            # Interactive scripts read input; tests/<name>.stdin provides it.
+            ./build/cvm "$1" < "${1%.cvm}.stdin"
+          else
+            ./build/cvm "$1"
+          fi
+        }
         passed=0
         failed=0
         for f in tests/*.cvm; do
           echo "--- Running: $f ---"
-          if ./build/cvm "$f"; then
+          if run_one "$f"; then
             passed=$((passed + 1))
           else
             echo "FAILED: $f"
@@ -46,11 +54,20 @@ jobs:
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
+        function Invoke-Cvm([string]$Script) {
+          # Interactive scripts read input; tests/<name>.stdin provides it.
+          $stdin = [IO.Path]::ChangeExtension($Script, '.stdin')
+          if (Test-Path $stdin) {
+            Get-Content $stdin -Raw | & .\build\Release\cvm.exe $Script 2>&1
+          } else {
+            & .\build\Release\cvm.exe $Script 2>&1
+          }
+        }
         $passed = 0
         $failed = 0
         Get-ChildItem .\tests\*.cvm | ForEach-Object {
           Write-Host "--- Running: $($_.Name) ---"
-          & .\build\Release\cvm.exe $_.FullName 2>&1
+          Invoke-Cvm $_.FullName
           if ($LASTEXITCODE -eq 0) {
             $passed++
           } else {
@@ -71,3 +88,15 @@ jobs:
       if: runner.os == 'Windows'
       shell: pwsh
       run: .\build\Release\cvm.exe --dump tests\fibonacci.cvm
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Check CVM++ results, diagnostics and bytecode (Linux/macOS)
+      if: runner.os != 'Windows'
+      run: python tests/validate.py ./build/cvm .
+
+    - name: Check CVM++ results, diagnostics and bytecode (Windows)
+      if: runner.os == 'Windows'
+      run: python tests/validate.py ./build/Release/cvm.exe .

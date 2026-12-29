@@ -89,6 +89,7 @@ std::unique_ptr<Statement> Parser::declaration() {
         if (match({TokenType::LET})) return letDeclaration();
         return statement();
     } catch (const ParseError& error) {
+        failed = true;
         std::cerr << error.what() << '\n';
         synchronize();
         return nullptr;
@@ -220,6 +221,7 @@ std::unique_ptr<Expression> Parser::assignment() {
     std::unique_ptr<Expression> expr = logicalOr();
 
     if (match({TokenType::EQUAL})) {
+        const Token& eq = previous();
         std::unique_ptr<Expression> value = assignment(); // right-associative
 
         if (expr->nodeType == NodeType::VariableExpr) {
@@ -228,7 +230,6 @@ std::unique_ptr<Expression> Parser::assignment() {
             return std::make_unique<AssignExpr>(std::move(name), std::move(value));
         }
 
-        Token eq = previous();
         throw ParseError("Invalid assignment target.", eq.line, eq.column);
     }
 
@@ -349,7 +350,7 @@ std::unique_ptr<Expression> Parser::unary() {
         }
         auto* varExpr = static_cast<VariableExpr*>(right.get());
         Token name = varExpr->name;
-        return std::make_unique<UpdateExpr>(std::move(name), op.type == TokenType::PLUS_PLUS, true);
+        return std::make_unique<UpdateExpr>(std::move(name), op.type == TokenType::PLUS_PLUS, true, op.line);
     }
     if (match({TokenType::PLUS, TokenType::MINUS, TokenType::BIT_NOT, TokenType::NOT})) {
         Token op = previous();
@@ -368,7 +369,7 @@ std::unique_ptr<Expression> Parser::postfix() {
         }
         auto* varExpr = static_cast<VariableExpr*>(expr.get());
         Token name = varExpr->name;
-        expr = std::make_unique<UpdateExpr>(std::move(name), op.type == TokenType::PLUS_PLUS, false);
+        expr = std::make_unique<UpdateExpr>(std::move(name), op.type == TokenType::PLUS_PLUS, false, op.line);
     }
     return expr;
 }

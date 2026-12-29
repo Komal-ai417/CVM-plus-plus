@@ -12,9 +12,10 @@
 #include "compiler.h"
 #include "vm.h"
 #include "disasm.h"
+#include <cstdio>
 #include <iostream>
-#include <fstream>
-#include <sstream>
+#include <memory>
+#include <string>
 
 static constexpr const char* CVM_VERSION = "1.1.0";
 
@@ -32,13 +33,15 @@ struct RunOptions {
     bool dumpOnly = false;      // CLI: disassemble without executing.
 };
 
-void run(const std::string& source, Compiler& compiler, VM& vm, const RunOptions& opts) {
+bool run(const std::string& source, Compiler& compiler, VM& vm, const RunOptions& opts) {
+    const auto before = compiler.declarationCount();
     try {
         Lexer lexer(source);
         auto tokens = lexer.tokenize();
 
         Parser parser(tokens);
         auto statements = parser.parse();
+        if (parser.hadError()) return false;
 
         Chunk chunk = compiler.compile(statements);
 
@@ -49,19 +52,17 @@ void run(const std::string& source, Compiler& compiler, VM& vm, const RunOptions
         if (!opts.dumpOnly) {
             vm.execute(chunk);
         }
-    } catch (const LexError& e) {
-        std::cerr << "Error: " << e.what() << '\n';
-    } catch (const ParseError& e) {
-        std::cerr << "Error: " << e.what() << '\n';
-    } catch (const CompileError& e) {
-        std::cerr << "Error: " << e.what() << '\n';
-    } catch (const RuntimeError& e) {
+        return true;
+    } catch (const CVMError& e) {
+        // A failed initializer must not make an uninitialized slot visible in the REPL.
+        compiler.rollbackDeclarations(before);
         std::cerr << "Error: " << e.what() << '\n';
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << '\n';
         compiler.reset();
         vm.reset();
     }
+    return false;
 }
 
 void repl() {
@@ -90,17 +91,33 @@ void repl() {
     }
 }
 
-void runFile(const std::string& path, const RunOptions& opts) {
-    std::ifstream file(path);
-    if (!file.is_open()) {
+bool runFile(const std::string& path, const RunOptions& opts) {
+    std::FILE* handle = nullptr;
+#ifdef _MSC_VER
+    fopen_s(&handle, path.c_str(), "r");
+#else
+    handle = std::fopen(path.c_str(), "r");
+#endif
+    if (!handle) {
         std::cerr << "Could not open file: " << path << '\n';
-        return;
+        return false;
     }
-    std::stringstream buffer;
-    buffer << file.rdbuf();
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> file(handle, std::fclose);
+    std::string source;
+    char buffer[8192];
+    while (const auto count = std::fread(buffer, 1, sizeof buffer, file.get())) {
+        source.append(buffer, count);
+    }
+    // An empty script is valid, but never compile a partial read.
+    if (std::ferror(file.get())) {
+        std::cerr << "Could not read file: " << path << '\n';
+        return false;
+    }
+    file.reset();
+
     VM vm;
     Compiler compiler;
-    run(buffer.str(), compiler, vm, opts);
+    return run(source, compiler, vm, opts);
 }
 
 void printUsage() {
@@ -152,7 +169,7 @@ int main(int argc, char* argv[]) {
             printUsage();
             return 1;
         }
-        runFile(path, opts);
+        return runFile(path, opts) ? 0 : 1;
     }
     return 0;
 }

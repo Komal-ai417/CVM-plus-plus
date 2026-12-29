@@ -103,8 +103,11 @@ struct UpdateExpr : public Expression {
     bool isIncrement;
     bool isPrefix;
 
-    UpdateExpr(Token name_, bool isIncrement_, bool isPrefix_)
-        : Expression(NodeType::UpdateExpr, name_.line), name(std::move(name_)), isIncrement(isIncrement_), isPrefix(isPrefix_) {}
+    UpdateExpr(Token name_, bool isIncrement_, bool isPrefix_, int operatorLine = 0)
+        : Expression(NodeType::UpdateExpr, operatorLine ? operatorLine : name_.line),
+          name(std::move(name_)),
+          isIncrement(isIncrement_),
+          isPrefix(isPrefix_) {}
     void accept(ASTVisitor& visitor) override;
 };
 
