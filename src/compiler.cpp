@@ -397,14 +397,14 @@ void Compiler::visitVariableExpr(VariableExpr& expr) {
     chunk.writeShort(static_cast<uint16_t>(id), currentLine);
 }
 
-void Compiler::visitInputExpr(InputExpr&) {
+void Compiler::visitInputExpr(InputExpr& expr) {
+    currentLine = expr.line;
     chunk.write(static_cast<uint8_t>(Opcode::INPUT), currentLine);
 }
 
 void Compiler::visitAssignExpr(AssignExpr& expr) {
-    currentLine = expr.line;
-
     expr.value->accept(*this);
+    currentLine = expr.line;
     int32_t id = resolveVariable(expr.name.value, false);
     chunk.write(static_cast<uint8_t>(Opcode::SET_VAR_PUSH), currentLine);
     chunk.writeShort(static_cast<uint16_t>(id), currentLine);
@@ -446,7 +446,7 @@ void Compiler::visitBlockStmt(BlockStmt& stmt) {
 }
 
 void Compiler::visitExpressionStmt(ExpressionStmt& stmt) {
-    currentLine = stmt.line;
+    currentLine = stmt.expr->line;
 
     // Elide only checked, non-trapping loads. Unused arithmetic can still fail.
     if (stmt.expr->nodeType == NodeType::LiteralExpr) {
@@ -467,6 +467,7 @@ void Compiler::visitLetStmt(LetStmt& stmt) {
 
     if (stmt.initializer) {
         stmt.initializer->accept(*this);
+        currentLine = stmt.line;
     } else {
         chunk.write(static_cast<uint8_t>(Opcode::PUSH_0), currentLine);
     }

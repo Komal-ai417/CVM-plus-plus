@@ -221,6 +221,7 @@ std::unique_ptr<Expression> Parser::assignment() {
     std::unique_ptr<Expression> expr = logicalOr();
 
     if (match({TokenType::EQUAL})) {
+        const Token& eq = previous();
         std::unique_ptr<Expression> value = assignment(); // right-associative
 
         if (expr->nodeType == NodeType::VariableExpr) {
@@ -229,7 +230,6 @@ std::unique_ptr<Expression> Parser::assignment() {
             return std::make_unique<AssignExpr>(std::move(name), std::move(value));
         }
 
-        Token eq = previous();
         throw ParseError("Invalid assignment target.", eq.line, eq.column);
     }
 
