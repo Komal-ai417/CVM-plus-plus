@@ -12,9 +12,10 @@
 #include "compiler.h"
 #include "vm.h"
 #include "disasm.h"
+#include <cstdio>
 #include <iostream>
-#include <fstream>
-#include <sstream>
+#include <memory>
+#include <string>
 
 static constexpr const char* CVM_VERSION = "1.1.0";
 
@@ -91,16 +92,32 @@ void repl() {
 }
 
 bool runFile(const std::string& path, const RunOptions& opts) {
-    std::ifstream file(path);
-    if (!file.is_open()) {
+    std::FILE* handle = nullptr;
+#ifdef _MSC_VER
+    fopen_s(&handle, path.c_str(), "r");
+#else
+    handle = std::fopen(path.c_str(), "r");
+#endif
+    if (!handle) {
         std::cerr << "Could not open file: " << path << '\n';
         return false;
     }
-    std::stringstream buffer;
-    buffer << file.rdbuf();
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> file(handle, std::fclose);
+    std::string source;
+    char buffer[8192];
+    while (const auto count = std::fread(buffer, 1, sizeof buffer, file.get())) {
+        source.append(buffer, count);
+    }
+    // An empty script is valid, but never compile a partial read.
+    if (std::ferror(file.get())) {
+        std::cerr << "Could not read file: " << path << '\n';
+        return false;
+    }
+    file.reset();
+
     VM vm;
     Compiler compiler;
-    return run(buffer.str(), compiler, vm, opts);
+    return run(source, compiler, vm, opts);
 }
 
 void printUsage() {

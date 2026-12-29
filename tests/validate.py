@@ -107,6 +107,9 @@ class Checks:
             self.check(name, self.tests / (name + ".cvm"), stdin=STDIN.get(name, ""), expect=EXPECTED[name])
 
     def behavior(self):
+        empty = self.tmp / "empty.cvm"
+        empty.touch()
+        self.check("empty-file", empty)
         for args, result in [([2, 4, 7], -3), ([3, 7, 6], 42), ([4, -7, 3], -2),
                              ([4, 42, 0], 9999), ([9, 1, 2], 8888)]:
             self.check("calc-" + "-".join(map(str, args)), self.tests / "calculator.cvm",
@@ -217,6 +220,9 @@ class Checks:
 
     def errors(self):
         self.check("missing", self.tmp / "missing.cvm", error=r"Could not open file")
+        # A directory can open successfully on Unix, then fail on the first read.
+        self.check("directory", self.tmp, error=r"Could not (open|read) file")
+        self.check("dump-directory", "--dump", self.tmp, error=r"Could not (open|read) file")
         self.check("calculator-eof", self.tests / "calculator.cvm", expect=[1111],
                    error=r"Runtime Error \[line 4\].*Invalid input")
         self.check("truth-eof", self.tests / "truth_machine.cvm", expect=[8888],
@@ -226,7 +232,12 @@ class Checks:
                    error=r"Runtime Error \[line 2\].*Division by zero")
         self.check("unary-operator-line", source="let n=-2147483648;\nprint -\nn;",
                    error=r"Runtime Error \[line 2\].*overflow in negation")
+        self.check("prefix-operator-line", source="let n=2147483647;\n++\nn;",
+                   error=r"Runtime Error \[line 2\].*overflow in addition")
+        self.check("postfix-operator-line", source="let n=-2147483648;\nn\n--;",
+                   error=r"Runtime Error \[line 3\].*overflow in subtraction")
         cases = [
+            ("update-name-line", "++\nmissing;", r"Compile Error \[line 2\].*Undeclared variable 'missing'"),
             ("prefix", "print 0x;", r"Lexer Error.*Expected hex digits"),
             ("block", "/* never closed", r"Lexer Error.*Unterminated block comment"),
             ("invalid-digit", "print 0b2;", r"Lexer Error.*Expected binary digits"),
@@ -293,6 +304,8 @@ class Checks:
              ["Runtime Error.*Division by zero", "Compile Error.*Undeclared"], [42,11]),
             ("slot-reuse", "let z=0;\n{let previous=89;}\nlet bad=1/z;\nprint bad;",
              ["Runtime Error.*Division by zero", "Compile Error.*Undeclared"], []),
+            ("partial-effects", "let x=1;\nlet z=0; x=7; print x; 1/z;\nprint z;\nprint x;\nlet z=9; print z;",
+             ["Runtime Error.*Division by zero", "Compile Error.*Undeclared variable 'z'"], [7,7,9]),
         ]:
             self.check(name, stdin=script+"\nexit\n", error=errors, repl=True, expect=expected)
 

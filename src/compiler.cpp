@@ -411,9 +411,9 @@ void Compiler::visitAssignExpr(AssignExpr& expr) {
 }
 
 void Compiler::visitUpdateExpr(UpdateExpr& expr) {
-    currentLine = expr.line;
-
+    currentLine = expr.name.line;
     int32_t id = resolveVariable(expr.name.value, false);
+    currentLine = expr.line;
     if (expr.isPrefix) {
         // Prefix (++x / --x): update variable, leave NEW value on stack.
         chunk.write(static_cast<uint8_t>(Opcode::GET_VAR), currentLine);
